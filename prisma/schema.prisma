@@ -1,0 +1,572 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  FAN
+  PLAYER
+  CLUB_ADMIN
+  ACADEMY_ADMIN
+  SCOUT
+  REPRESENTATIVE
+  ADMIN
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum Position {
+  GOALKEEPER
+  CENTRE_BACK
+  LEFT_BACK
+  RIGHT_BACK
+  DEFENSIVE_MIDFIELD
+  CENTRAL_MIDFIELD
+  ATTACKING_MIDFIELD
+  LEFT_WINGER
+  RIGHT_WINGER
+  STRIKER
+}
+
+enum PreferredFoot {
+  LEFT
+  RIGHT
+  BOTH
+}
+
+enum OpportunityType {
+  FIRST_TEAM_TRIAL
+  ACADEMY_ADMISSION
+  YOUTH_DEVELOPMENT
+  SCHOLARSHIP
+  SCOUTING_SHOWCASE
+}
+
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  SHORTLISTED
+  INVITED
+  REJECTED
+  ACCEPTED
+}
+
+enum ReportStatus {
+  PENDING
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
+}
+
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_SUSPENDED
+  USER_ACTIVATED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  OPPORTUNITY_CREATED
+  OPPORTUNITY_CLOSED
+  REPORT_RESOLVED
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  name          String
+  role          Role      @default(FAN)
+  countryCode   String
+  phoneNumber   String?
+  avatarUrl     String?
+  emailVerified DateTime?
+  isActive      Boolean   @default(true)
+  isVerified    Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Relationships
+  playerProfile        PlayerProfile?
+  clubMemberships      ClubMember[]
+  academyMemberships   AcademyMember[]
+  scoutProfile         ScoutProfile?
+  applications         Application[]
+  shortlists           Shortlist[]
+  notifications        Notification[]
+  verificationRequests VerificationRequest[]
+  submittedReports     Report[]              @relation("Reporter")
+  targetedReports      Report[]              @relation("TargetUser")
+  auditLogs            AuditLog[]
+
+  @@index([role])
+  @@index([countryCode])
+}
+
+model Country {
+  code      String   @id // ISO 2-letter, e.g. "NG", "GB", "BR"
+  name      String   @unique
+  flag      String
+  region    String   // AFRICA, EUROPE, AMERICAS, ASIA, OCEANIA
+  createdAt DateTime @default(now())
+
+  clubs     Club[]
+  academies Academy[]
+}
+
+model PlayerProfile {
+  id                  String             @id @default(uuid())
+  userId              String             @unique
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName         String
+  profilePhoto        String?
+  nationality         String
+  countryOfResidence  String
+  dateOfBirth         DateTime?
+  isMinor             Boolean            @default(false)
+  guardianConsent     Boolean            @default(false)
+  guardianName        String?
+  guardianContact     String?
+  position            Position
+  secondaryPosition   Position?
+  preferredFoot       PreferredFoot      @default(RIGHT)
+  heightCm            Int?
+  weightKg            Int?
+  currentClubName     String?
+  currentAcademyName  String?
+  biography           String?            @db.Text
+  playingExperience   String?            @db.Text
+  achievements        String[]
+  skills              String[]
+  availabilityStatus  String             @default("AVAILABLE") // AVAILABLE, UNDER_CONTRACT, LOOKING_FOR_CLUB, IN_ACADEMY
+  cvUrl               String?
+  profileCompleteness Int                @default(40)
+  verifiedStatus      VerificationStatus @default(UNVERIFIED)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  videos              PlayerVideo[]
+  documents           PlayerDocument[]
+  statistics          PlayerStatistic[]
+  applications        Application[]
+  shortlistedBy       Shortlist[]
+
+  @@index([position])
+  @@index([nationality])
+  @@index([verifiedStatus])
+  @@index([availabilityStatus])
+}
+
+model PlayerVideo {
+  id              String        @id @default(uuid())
+  playerProfileId String
+  playerProfile   PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  title           String
+  url             String
+  platform        String        @default("YOUTUBE") // YOUTUBE, VIMEO, CLOUDINARY, DIRECT
+  durationSeconds Int?
+  createdAt       DateTime      @default(now())
+
+  @@index([playerProfileId])
+}
+
+model PlayerDocument {
+  id              String        @id @default(uuid())
+  playerProfileId String
+  playerProfile   PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  title           String
+  documentType    String        // CV, MEDICAL, CLEARANCE, CERTIFICATE
+  fileUrl         String
+  fileSize        Int?
+  createdAt       DateTime      @default(now())
+
+  @@index([playerProfileId])
+}
+
+model PlayerStatistic {
+  id              String        @id @default(uuid())
+  playerProfileId String
+  playerProfile   PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  season          String        // e.g. "2025/2026"
+  competition     String
+  appearances     Int           @default(0)
+  goals           Int           @default(0)
+  assists         Int           @default(0)
+  cleanSheets     Int           @default(0)
+  yellowCards     Int           @default(0)
+  redCards        Int           @default(0)
+  minutesPlayed   Int           @default(0)
+  isExternalData  Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+
+  @@index([playerProfileId])
+}
+
+model Club {
+  id                 String             @id @default(uuid())
+  name               String
+  shortName          String?
+  slug               String             @unique
+  logo               String
+  coverImage         String?
+  countryCode        String
+  country            Country            @relation(fields: [countryCode], references: [code])
+  city               String
+  yearEstablished    Int
+  stadiumName        String
+  stadiumCapacity    Int?
+  leagueName         String
+  division           String?
+  description        String             @db.Text
+  website            String?
+  twitterHandle      String?
+  instagramHandle    String?
+  facebookHandle     String?
+  achievements       String[]
+  trophiesCount      Int                @default(0)
+  verified           Boolean            @default(false)
+  verificationStatus VerificationStatus @default(UNVERIFIED)
+  recruitmentActive  Boolean            @default(true)
+  isExternalData     Boolean            @default(false)
+  externalId         String?            @unique
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  members            ClubMember[]
+  opportunities      RecruitmentOpportunity[]
+  teams              Team[]
+
+  @@index([countryCode])
+  @@index([leagueName])
+}
+
+model ClubMember {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clubId    String
+  club      Club     @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  roleTitle String   @default("Club Representative") // Admin, Manager, Scout
+  createdAt DateTime @default(now())
+
+  @@unique([userId, clubId])
+}
+
+model Academy {
+  id                    String             @id @default(uuid())
+  name                  String
+  slug                  String             @unique
+  logo                  String
+  coverImage            String?
+  countryCode           String
+  country               Country            @relation(fields: [countryCode], references: [code])
+  city                  String
+  yearEstablished       Int
+  description           String             @db.Text
+  trainingProgrammes    String[]
+  ageCategories         String[]
+  coachingPhilosophy    String             @db.Text
+  facilities            String[]
+  admissionRequirements String             @db.Text
+  contactEmail          String
+  contactPhone          String?
+  website               String?
+  verified              Boolean            @default(false)
+  verificationStatus    VerificationStatus @default(UNVERIFIED)
+  recruitmentActive     Boolean            @default(true)
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  members               AcademyMember[]
+  opportunities         RecruitmentOpportunity[]
+
+  @@index([countryCode])
+}
+
+model AcademyMember {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  academyId String
+  academy   Academy  @relation(fields: [academyId], references: [id], onDelete: Cascade)
+  roleTitle String   @default("Academy Official")
+  createdAt DateTime @default(now())
+
+  @@unique([userId, academyId])
+}
+
+model ScoutProfile {
+  id                     String             @id @default(uuid())
+  userId                 String             @unique
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organisationName       String?
+  officialCredentials    String?
+  licenseNumber          String?
+  territoriesCovered     String[]
+  verifiedStatus         VerificationStatus @default(UNVERIFIED)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  shortlists             Shortlist[]
+}
+
+model League {
+  id           String        @id @default(uuid())
+  name         String
+  code         String        @unique // e.g. "PL", "LALIGA", "CAF_CL"
+  countryCode  String?
+  logo         String
+  season       String
+  tier         Int           @default(1)
+  isExternal   Boolean       @default(false)
+  externalId   String?       @unique
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  competitions Competition[]
+  standings    Standing[]
+  fixtures     Fixture[]
+}
+
+model Competition {
+  id          String    @id @default(uuid())
+  leagueId    String
+  league      League    @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  name        String
+  format      String    @default("LEAGUE") // LEAGUE, KNOCKOUT, GROUP_AND_KNOCKOUT
+  currentYear Int
+  createdAt   DateTime  @default(now())
+
+  teams       Team[]
+}
+
+model Team {
+  id            String       @id @default(uuid())
+  clubId        String?
+  club          Club?        @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  competitionId String?
+  competition   Competition? @relation(fields: [competitionId], references: [id], onDelete: SetNull)
+  name          String
+  logo          String
+  createdAt     DateTime     @default(now())
+
+  homeFixtures  Fixture[]    @relation("HomeTeam")
+  awayFixtures  Fixture[]    @relation("AwayTeam")
+  standings     Standing[]
+}
+
+model Fixture {
+  id           String    @id @default(uuid())
+  leagueId     String
+  league       League    @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  homeTeamId   String
+  homeTeam     Team      @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeamId   String
+  awayTeam     Team      @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  matchDate    DateTime
+  status       String    @default("SCHEDULED") // SCHEDULED, LIVE, FINISHED, POSTPONED
+  homeScore    Int?
+  awayScore    Int?
+  venue        String?
+  externalId   String?   @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([matchDate])
+  @@index([status])
+}
+
+model Standing {
+  id           String   @id @default(uuid())
+  leagueId     String
+  league       League   @relation(fields: [leagueId], references: [id], onDelete: Cascade)
+  teamId       String
+  team         Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  position     Int
+  played       Int      @default(0)
+  won          Int      @default(0)
+  drawn        Int      @default(0)
+  lost         Int      @default(0)
+  goalsFor     Int      @default(0)
+  goalsAgainst Int      @default(0)
+  goalDiff     Int      @default(0)
+  points       Int      @default(0)
+  form         String?  // e.g. "W,W,D,L,W"
+  updatedAt    DateTime @updatedAt
+
+  @@unique([leagueId, teamId])
+  @@index([leagueId, position])
+}
+
+model RecruitmentOpportunity {
+  id                      String             @id @default(uuid())
+  organisationType        String             // "CLUB" or "ACADEMY"
+  clubId                  String?
+  club                    Club?              @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  academyId               String?
+  academy                 Academy?           @relation(fields: [academyId], references: [id], onDelete: Cascade)
+  title                   String
+  type                    OpportunityType
+  description             String             @db.Text
+  requiredPositions       Position[]
+  eligibleAgeMin          Int
+  eligibleAgeMax          Int
+  location                String
+  countryCode             String
+  applicationRequirements String             @db.Text
+  deadline                DateTime
+  verifiedStatus          VerificationStatus @default(VERIFIED)
+  isActive                Boolean            @default(true)
+  createdAt               DateTime           @default(now())
+  updatedAt               DateTime           @updatedAt
+
+  applications            Application[]
+
+  @@index([type])
+  @@index([countryCode])
+  @@index([isActive])
+}
+
+model Application {
+  id            String                 @id @default(uuid())
+  opportunityId String
+  opportunity   RecruitmentOpportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerProfileId String
+  playerProfile PlayerProfile          @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  coverLetter   String?                @db.Text
+  cvUrl         String?
+  status        ApplicationStatus      @default(SUBMITTED)
+  reviewerNotes String?                @db.Text
+  reviewedAt    DateTime?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@index([opportunityId])
+  @@index([playerProfileId])
+  @@index([status])
+}
+
+model Shortlist {
+  id              String         @id @default(uuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  playerProfileId String
+  playerProfile   PlayerProfile  @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  scoutProfileId  String?
+  scoutProfile    ScoutProfile?  @relation(fields: [scoutProfileId], references: [id], onDelete: SetNull)
+  notes           String?        @db.Text
+  tags            String[]
+  createdAt       DateTime       @default(now())
+
+  @@unique([userId, playerProfileId])
+  @@index([userId])
+}
+
+model NewsCategory {
+  id        String        @id @default(uuid())
+  name      String        @unique
+  slug      String        @unique
+  articles  NewsArticle[]
+}
+
+model NewsArticle {
+  id                 String        @id @default(uuid())
+  title              String
+  slug               String        @unique
+  summary            String        @db.Text
+  content            String        @db.Text
+  categoryId         String
+  category           NewsCategory  @relation(fields: [categoryId], references: [id])
+  coverImage         String
+  publishedAt        DateTime      @default(now())
+  author             String        @default("Z Sports Editorial")
+  sourceAttribution  String?
+  tags               String[]
+  readTimeMinutes    Int           @default(3)
+  isFeatured         Boolean       @default(false)
+  isExternal         Boolean       @default(false)
+  externalSourceUrl  String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  @@index([categoryId])
+  @@index([publishedAt])
+  @@index([isFeatured])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String   @db.Text
+  link      String?
+  isRead    Boolean  @default(false)
+  type      String   @default("INFO") // APPLICATION, VERIFICATION, RECRUITMENT, SYSTEM
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
+
+model VerificationRequest {
+  id           String             @id @default(uuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetType   String             // "PLAYER", "CLUB", "ACADEMY", "SCOUT"
+  targetId     String?            // corresponding entity ID
+  documentUrls String[]
+  notes        String?            @db.Text
+  status       VerificationStatus @default(PENDING)
+  reviewNotes  String?            @db.Text
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  @@index([status])
+  @@index([targetType])
+}
+
+model Report {
+  id           String       @id @default(uuid())
+  reporterId   String
+  reporter     User         @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  targetUserId String?
+  targetUser   User?        @relation("TargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  entityType   String       // "USER", "OPPORTUNITY", "PROFILE", "MESSAGE"
+  entityId     String?
+  reason       String
+  details      String       @db.Text
+  status       ReportStatus @default(PENDING)
+  actionTaken  String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([status])
+}
+
+model AuditLog {
+  id        String      @id @default(uuid())
+  userId    String?
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    AuditAction
+  entity    String
+  entityId  String?
+  details   String?     @db.Text
+  ipAddress String?
+  createdAt DateTime    @default(now())
+
+  @@index([action])
+  @@index([entity])
+}
